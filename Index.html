@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Fidéal — Carte de Fidélité</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: #111; color: #fff; min-height: 100vh; display: flex; flex-direction: column; align-items: center; padding: 20px; }
+    .container { width: 100%; max-width: 400px; }
+    .card { background: linear-gradient(135deg, #1d4e3e 0%, #102a22 100%); border-radius: 20px; padding: 24px; box-shadow: 0 12px 30px rgba(0,0,0,0.5); margin-bottom: 20px; border: 1px solid rgba(255,255,255,0.1); }
+    .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+    .brand { font-size: 20px; font-weight: 800; letter-spacing: 0.5px; color: #f3d28f; }
+    .stamps-count { font-size: 14px; background: rgba(255,255,255,0.15); padding: 4px 12px; border-radius: 20px; font-weight: 600; }
+    .stamps-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin: 20px 0; }
+    .stamp { aspect-ratio: 1; border-radius: 50%; border: 2px dashed rgba(255,255,255,0.35); display: flex; align-items: center; justify-content: center; font-size: 18px; transition: 0.3s; }
+    .stamp.active { background: #f3d28f; border: 2px solid #f3d28f; color: #102a22; font-weight: bold; }
+    .info-row { display: flex; justify-content: space-between; font-size: 13px; color: rgba(255,255,255,0.7); margin-top: 10px; }
+    .info-row strong { color: #fff; font-size: 15px; display: block; margin-top: 2px; }
+    #qrcode { background: #fff; padding: 12px; border-radius: 12px; display: inline-block; margin-top: 16px; }
+    .qr-wrapper { text-align: center; }
+    .box { background: #1c1c1e; border-radius: 16px; padding: 20px; margin-bottom: 16px; border: 1px solid #2c2c2e; }
+    h2 { font-size: 18px; margin-bottom: 12px; }
+    input { width: 100%; padding: 12px 14px; border-radius: 10px; border: 1px solid #3a3a3c; background: #2c2c2e; color: #fff; font-size: 15px; margin-bottom: 12px; }
+    button { width: 100%; padding: 13px; border-radius: 10px; border: none; background: #f3d28f; color: #102a22; font-size: 15px; font-weight: 700; cursor: pointer; }
+    button.secondary { background: #2c2c2e; color: #fff; border: 1px solid #3a3a3c; margin-top: 10px; }
+    .tabs { display: flex; gap: 10px; margin-bottom: 16px; }
+    .tab { flex: 1; padding: 10px; border-radius: 10px; background: #1c1c1e; text-align: center; font-size: 14px; font-weight: 600; cursor: pointer; border: 1px solid #2c2c2e; color: #8e8e93; }
+    .tab.active { background: #f3d28f; color: #102a22; border-color: #f3d28f; }
+    .hidden { display: none; }
+    .customer-item { background: #2c2c2e; padding: 14px; border-radius: 12px; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; }
+    .btn-sm { width: auto; padding: 8px 12px; font-size: 13px; margin-left: 6px; }
+    .msg { text-align: center; font-size: 13px; color: #f3d28f; margin-top: 8px; }
+  </style>
+</head>
+<body>
+
+<div class="container">
+  <div class="tabs">
+    <div class="tab active" id="tab-client" onclick="switchTab('client')">Ma Carte (Client)</div>
+    <div class="tab" id="tab-admin" onclick="switchTab('admin')">Espace Gérant</div>
+  </div>
+
+  <!-- SECTION CLIENT -->
+  <div id="client-section">
+    <div id="signup-box" class="box">
+      <h2>Bienvenue chez Fidéal ☕</h2>
+      <p style="font-size: 13px; color: #aaa; margin-bottom: 14px;">Créez votre carte en 10 secondes. 10 tampons = 1 Café offert !</p>
+      <input type="text" id="cust-name" placeholder="Votre prénom" required>
+      <input type="tel" id="cust-phone" placeholder="Votre téléphone (ex: 06...)" required>
+      <button onclick="registerCustomer()">Créer ma carte</button>
+      <div id="client-msg" class="msg"></div>
+    </div>
+
+    <div id="card-box" class="hidden">
+      <div class="card">
+        <div class="header">
+          <div class="brand">☕ FIDÉAL</div>
+          <div class="stamps-count"><span id="card-stamps">0</span> / 10</div>
+        </div>
+        <div class="stamps-grid" id="stamps-grid"></div>
+        <div class="info-row">
+          <div>MEMBRE<strong id="card-name">-</strong></div>
+          <div style="text-align:right;">RÉCOMPENSE<strong>1 Café offert</strong></div>
+        </div>
+        <div class="qr-wrapper">
+          <div id="qrcode"></div>
+          <div style="font-size:11px; color:rgba(255,255,255,0.6); margin-top:6px;">Présentez ce code en caisse</div>
+        </div>
+      </div>
+      <button class="secondary" onclick="logoutCard()">Changer de compte / Déconnexion</button>
+    </div>
+  </div>
+
+  <!-- SECTION GERANT -->
+  <div id="admin-section" class="hidden">
+    <div class="box">
+      <h2>Ajouter un tampon (+1)</h2>
+      <input type="text" id="search-input" placeholder="Chercher par prénom ou téléphone..." oninput="loadCustomers()">
+      <div id="customers-list"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+  const SUPABASE_URL = 'https://xjrqoyzohtkfvmftrglo.supabase.co';
+  const SUPABASE_KEY = 'Sb_publishable_zD6nd5uDWl20VsSWemjjig_UMnLFosV';
+  const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+  function switchTab(tab) {
+    document.getElementById('client-section').classList.toggle('hidden', tab !== 'client');
+    document.getElementById('admin-section').classList.toggle('hidden', tab !== 'admin');
+    document.getElementById('tab-client').classList.toggle('active', tab === 'client');
+    document.getElementById('tab-admin').classList.toggle('active', tab === 'admin');
+    if (tab === 'admin') loadCustomers();
+  }
+
+  async function initClient() {
+    const savedId = localStorage.getItem('fideal_customer_id');
+    if (savedId) {
+      const { data, error } = await db.from('customers').select('*').eq('id', savedId).single();
+      if (data && !error) {
+        renderCard(data);
+        return;
+      }
+    }
+    document.getElementById('signup-box').classList.remove('hidden');
+    document.getElementById('card-box').classList.add('hidden');
+  }
+
+  async function registerCustomer() {
+    const name = document.getElementById('cust-name').value.trim();
+    const phone = document.getElementById('cust-phone').value.trim();
+    const msg = document.getElementById('client-msg');
+    if (!name || !phone) { msg.innerText = 'Veuillez remplir tous les champs.'; return; }
+
+    msg.innerText = 'Création en cours...';
+    const { data, error } = await db.from('customers').insert([{ name, phone, stamps: 0, total_rewards: 0 }]).select().single();
+    if (error) {
+      msg.innerText = 'Erreur : ' + error.message;
+      return;
+    }
+    localStorage.setItem('fideal_customer_id', data.id);
+    renderCard(data);
+  }
+
+  function renderCard(customer) {
+    document.getElementById('signup-box').classList.add('hidden');
+    document.getElementById('card-box').classList.remove('hidden');
+    document.getElementById('card-name').innerText = customer.name;
+    document.getElementById('card-stamps').innerText = customer.stamps;
+
+    const grid = document.getElementById('stamps-grid');
+    grid.innerHTML = '';
+    for (let i = 1; i <= 10; i++) {
+      const div = document.createElement('div');
+      div.className = 'stamp' + (i <= customer.stamps ? ' active' : '');
+      div.innerText = i <= customer.stamps ? '☕' : i;
+      grid.appendChild(div);
+    }
+
+    const qrDiv = document.getElementById('qrcode');
+    qrDiv.innerHTML = '';
+    new QRCode(qrDiv, { text: customer.id, width: 130, height: 130 });
+  }
+
+  function logoutCard() {
+    localStorage.removeItem('fideal_customer_id');
+    initClient();
+  }
+
+  async function loadCustomers() {
+    const search = document.getElementById('search-input').value.trim().toLowerCase();
+    const listDiv = document.getElementById('customers-list');
+    listDiv.innerHTML = '<div style="font-size:13px; color:#888;">Chargement...</div>';
+
+    const { data, error } = await db.from('customers').select('*').order('created_at', { ascending: false });
+    if (error) { listDiv.innerText = 'Erreur: ' + error.message; return; }
+
+    const filtered = data.filter(c => c.name.toLowerCase().includes(search) || (c.phone && c.phone.includes(search)));
+    listDiv.innerHTML = filtered.length ? '' : '<div style="font-size:13px; color:#888;">Aucun client trouvé.</div>';
+
+    filtered.forEach(c => {
+      const item = document.createElement('div');
+      item.className = 'customer-item';
+      item.innerHTML = `
+        <div>
+          <strong>${c.name}</strong>
+          <div style="font-size:12px; color:#aaa;">${c.phone || ''} • ${c.stamps}/10 tampons</div>
+        </div>
+        <div>
+          <button class="btn-sm" onclick="addStamp('${c.id}', ${c.stamps}, ${c.total_rewards})">+1</button>
+        </div>
+      `;
+      listDiv.appendChild(item);
+    });
+  }
+
+  async function addStamp(id, currentStamps, totalRewards) {
+    let newStamps = currentStamps + 1;
+    let newRewards = totalRewards;
+    if (newStamps >= 10) {
+      alert('🎉 Félicitations ! Le client a gagné 1 Café offert. La carte repart à 0.');
+      newStamps = 0;
+      newRewards += 1;
+    }
+    await db.from('customers').update({ stamps: newStamps, total_rewards: newRewards }).eq('id', id);
+    loadCustomers();
+    initClient();
+  }
+
+  initClient();
+</script>
+</body>
+</html>
